@@ -1,0 +1,21 @@
+# ─── Core Web Framework ───────────────────────────────────────────────
+fastapi==0.115.5
+uvicorn[standard]==0.32.0
+requests==2.32.3
+
+# ─── ML / DL (CPU-Only Versions) ──────────────────────────────────────
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.6.0
+torchvision==0.21.0
+timm==1.0.9
+
+# ─── Data & Image Processing ──────────────────────────────────────────
+numpy>=2.1.0
+Pillow>=10.4.0
+scikit-image>=0.24.0
+matplotlib>=3.9.2
+opencv-python-headless
+
+# ─── Utilities ─────────────────────────────────────────────────────────
+python-dotenv==1.0.1
+python-multipart==0.0.9
