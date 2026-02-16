@@ -14,6 +14,10 @@ if not media_mount_path.startswith("/"):
 app.mount(media_mount_path, StaticFiles(directory=MEDIA_ROOT), name="media")
 
 
+@app.get("/")
+async def home():
+    """Home endpoint"""
+    return {"message": "you are at the home page, use classify/ for classification"}
 
 
 @app.post("/classify/")
