@@ -4,6 +4,7 @@ import torch.nn as nn
 from timm.models import create_model
 from timm.models.vision_transformer import Block
 from timm.layers import DropPath
+import timm
 import os
 
 # Custom block (your ParallelBlock)
@@ -49,35 +50,44 @@ class ParallelBlock(Block):
         return x
 
 
-def load_model():
+def load_custom_parallel_deit(num_classes, pretrained=False, replace_blocks=3):
+    model = create_model('deit_tiny_patch16_224', pretrained=pretrained)
+    for i, block in enumerate(model.blocks):
+        if i < replace_blocks:
+            mlp_hidden = block.mlp.fc1.out_features
+            mlp_in = block.mlp.fc1.in_features
+            mlp_ratio = mlp_hidden / mlp_in
+            model.blocks[i] = ParallelBlock(
+                dim=block.norm1.normalized_shape[0],
+                num_heads=block.attn.num_heads,
+                mlp_ratio=mlp_ratio,
+                qkv_bias=block.attn.qkv.bias is not None,
+                norm_layer=type(block.norm1),
+                drop_path=0.0
+            )
+    model.head = nn.Linear(model.head.in_features, num_classes)
+    return model
+
+
+def load_models():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    class_names = ['Fall Army Worm', 'Grey Leaf Spot', 'Healthy', 'Northern Leaf Blight', 'Northern Leaf Spot', 'Common Rust']
+    
+    # 1. Load Main Classification Model
+    class_names_deit = ['Fall Army Worm', 'Grey Leaf Spot', 'Healthy', 'Northern Leaf Blight', 'Northern Leaf Spot', 'Common Rust']
+    deit_path = os.path.join(os.path.dirname(__file__), "customDataset_Pretrained_ConvDeiT-Tiny.pth")
+    deit_model = load_custom_parallel_deit(num_classes=len(class_names_deit))
+    deit_model.load_state_dict(torch.load(deit_path, map_location=device))
+    deit_model.to(device).eval()
 
-    def load_custom_parallel_deit(num_classes, pretrained=False, replace_blocks=3):
-        model = create_model('deit_tiny_patch16_224', pretrained=pretrained)
-        for i, block in enumerate(model.blocks):
-            if i < replace_blocks:
-                mlp_hidden = block.mlp.fc1.out_features
-                mlp_in = block.mlp.fc1.in_features
-                mlp_ratio = mlp_hidden / mlp_in
-                model.blocks[i] = ParallelBlock(
-                    dim=block.norm1.normalized_shape[0],
-                    num_heads=block.attn.num_heads,
-                    mlp_ratio=mlp_ratio,
-                    qkv_bias=block.attn.qkv.bias is not None,
-                    norm_layer=type(block.norm1),
-                    drop_path=0.0
-                )
-        model.head = nn.Linear(model.head.in_features, num_classes)
-        return model
+    # 2. Load EfficientNet Validator Model
+    validator_class_names = ['maize', 'non-maize']
+    validator_path = os.path.join(os.path.dirname(__file__), "efficientnet_validator1.pth")
+    validator_model = timm.create_model("efficientnet_b0", pretrained=False, num_classes=2)
+    validator_model.load_state_dict(torch.load(validator_path, map_location=device))
+    validator_model.to(device).eval()
 
-    model_path = os.path.join(os.path.dirname(__file__), "Custom_best_convDeitTiny.pth")
-    model = load_custom_parallel_deit(num_classes=len(class_names))
-    model.load_state_dict(torch.load(model_path, map_location=device))
-    model.to(device).eval()
-
-    return model, device, class_names
+    return deit_model, class_names_deit, validator_model, validator_class_names, device
 
 
 # Load once on module import
-model, device, class_names = load_model()
+model, class_names, validator_model, validator_class_names, device = load_models()

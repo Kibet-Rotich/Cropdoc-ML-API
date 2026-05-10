@@ -1,7 +1,7 @@
 from fastapi import FastAPI, File, UploadFile, HTTPException
 import os, shutil
 from urllib.parse import quote, urlparse
-from ml.inference import predict_with_lrp 
+from ml.inference import predict_with_lrp, validate_input_image
 from config import MEDIA_ROOT, MEDIA_URL 
 from starlette.staticfiles import StaticFiles 
 
@@ -17,15 +17,18 @@ app.mount(media_mount_path, StaticFiles(directory=MEDIA_ROOT), name="media")
 @app.get("/")
 async def home():
     """Home endpoint"""
-    return {"message": "you are at the home page, use classify/ for classification"}
+    return {
+        "success": True,
+        "message": "You are at the home page, use /classify/ endpoint for image classification",
+        "data": None
+    }
 
 
 @app.post("/classify/")
 async def classify(image: UploadFile = File(...)):
     """
-    Classifies the uploaded image using the ML model and returns the result,
-    confidence, and URLs for the images. Recommendations are now handled 
-    by the client/frontend.
+    Validates and classifies the uploaded image using ML models.
+    Returns a standardized response schema with success, message, and data fields.
     """
     # create uploads dir
     uploads_dir = os.path.join(MEDIA_ROOT, "uploads")
@@ -37,7 +40,19 @@ async def classify(image: UploadFile = File(...)):
     with open(file_path, "wb") as f:
         shutil.copyfileobj(image.file, f)
 
-    # run inference (synchronous; if heavy consider async process queue)
+    # --- NEW: Validation Step ---
+    is_maize, val_confidence = validate_input_image(file_path)
+    
+    if not is_maize:
+        # Return error response with validation failure
+        error_msg = f"Oops! The uploaded image was identified as a non-maize leaf with a confidence score of {val_confidence}%."
+        return {
+            "success": False,
+            "message": error_msg,
+            "data": None
+        }
+
+    # --- EXISTING: Main Classification Step ---
     lime_explanations_dir = os.path.join(MEDIA_ROOT, "lime_explanations")
     os.makedirs(lime_explanations_dir, exist_ok=True) 
     
@@ -53,16 +68,18 @@ async def classify(image: UploadFile = File(...)):
         encoded_lime_filename = quote(os.path.basename(lime_path))
         lime_url = f"{MEDIA_URL}lime_explanations/{encoded_lime_filename}"
 
-    # recommendation variable is now always initialized to None
-    recommendation = None
     # Encode the filename to ensure spaces become %20 and other chars are safe
     encoded_safe_name = quote(safe_name)
     saved_image_url = f"{MEDIA_URL}uploads/{encoded_safe_name}"
 
     return {
-        "result": model_class,
-        "confidence": result.get("confidence"),
-        "lime_image": lime_url,
-        "saved_image": saved_image_url,
-        "recommendations": recommendation, # Now always None
+        "success": True,
+        "message": "Classification completed successfully",
+        "data": {
+            "result": model_class,
+            "confidence": result.get("confidence"),
+            "lime_image": lime_url,
+            "saved_image": saved_image_url,
+            "recommendations": None
+        }
     }

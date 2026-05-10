@@ -7,7 +7,7 @@ import torch.nn.functional as F
 from PIL import Image
 import cv2
 
-from .model_loader import model, device, class_names
+from .model_loader import model, device, class_names, validator_model, validator_class_names
 from .transforms import transform_test
 
 
@@ -57,6 +57,26 @@ def enable_chefer_attribution(model_instance):
         attn_module.forward = types.MethodType(forward_with_hooks, attn_module)
 
     setattr(model_instance, "_chefer_patched", True)
+
+
+def validate_input_image(image_path):
+    """
+    Validates if the uploaded image is a maize leaf.
+    Returns (is_valid: bool, confidence: int)
+    """
+    img = Image.open(image_path).convert("RGB")
+    tensor_img = transform_test(img).unsqueeze(0).to(device)
+
+    with torch.no_grad():
+        outputs = validator_model(tensor_img)
+        probabilities = torch.softmax(outputs, dim=1)
+        confidence, predicted_idx = torch.max(probabilities, dim=1)
+    
+    predicted_class = validator_class_names[predicted_idx.item()]
+    conf_score = int(round(confidence.item() * 100))  # Round to whole number
+    
+    is_maize = (predicted_class == 'maize')
+    return is_maize, conf_score
 
 
 def chefer_attribution(model_instance, input_tensor, target_class=None):
@@ -128,7 +148,7 @@ def predict_with_lrp(image_path, save_dir):
     probs = torch.softmax(logits, dim=1)[0]
     pred_idx = int(torch.argmax(probs))
     pred_class = class_names[pred_idx]
-    conf = float(probs[pred_idx]) * 100
+    conf = int(round(float(probs[pred_idx]) * 100))  # Round to whole number
 
     overlay = apply_colormap_on_image(rgb_np, heatmap, alpha=0.5)
 
@@ -139,4 +159,4 @@ def predict_with_lrp(image_path, save_dir):
 
     cv2.imwrite(save_path, (overlay * 255).astype(np.uint8)[:, :, ::-1])
 
-    return {"class": pred_class, "confidence": round(conf, 2), "lime_path": save_path}
+    return {"class": pred_class, "confidence": conf, "lime_path": save_path}
